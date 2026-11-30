@@ -31,6 +31,7 @@ namespace PlayGif
         private Game _lastSelectedGame;
         private int _injectionAttempts;
         private bool _rendererEventsHooked;
+        private int _rendererRebuilds;
 
         // Menu handlers are built on first use — the menu can be opened before services initialize
         private Handlers.MediaLibraryHandler MediaLibrary => _mediaLibrary ??
@@ -142,6 +143,10 @@ namespace PlayGif
 
                 _viewMonitor.VisibleRangeChanged += (top, bottom) => _renderer.SetViewport(top, bottom);
 
+                // Deferred: the control is disposed, which must not happen inside its own event
+                _renderer.RendererLost += () => Application.Current.Dispatcher.BeginInvoke(
+                    DispatcherPriority.Loaded, new Action(OnRendererLost));
+
                 // Subscribe to window events
                 if (Application.Current?.MainWindow != null)
                 {
@@ -238,6 +243,25 @@ namespace PlayGif
                 // Leaving detail view — pause videos
                 _renderer?.PauseAll();
             }
+        }
+
+        // The theme's own description goes back on screen at once, then a new
+        // control is injected in place of the dead one. Capped so a runtime that
+        // keeps dying leaves the theme's description up instead of looping (issue #9).
+        private void OnRendererLost()
+        {
+            _viewMonitor.Detach();
+            if (++_rendererRebuilds > Constants.MaxRendererRebuilds)
+            {
+                Logger.Error("WebView2 keeps failing. Showing the theme's description until Playnite restarts.");
+                _renderer.Dispose();
+                return;
+            }
+
+            Logger.Info($"Rebuilding the renderer ({_rendererRebuilds} of {Constants.MaxRendererRebuilds}).");
+            _renderer.RecreateControl();
+            _injectionAttempts = 0;
+            if (_lastSelectedGame != null) TryInjectAndRender(_lastSelectedGame);
         }
 
         private async void TryInjectAndRender(Game game, bool searchTree = true)
@@ -436,9 +460,7 @@ namespace PlayGif
                 Logger.Info($"Rendering: {game.Name} ({html.Length} chars)");
 
                 // Always reset poster-only flag, then set if enabled
-                if (_renderer.IsInitialized)
-                    _ = _renderer.WebViewControl.CoreWebView2.ExecuteScriptAsync(
-                        $"setPosterOnly({(Settings.UseVideoPosterOnly ? "true" : "false")})");
+                _renderer.ExecuteScript($"setPosterOnly({(Settings.UseVideoPosterOnly ? "true" : "false")})");
 
                 if (Settings.UseVideoPosterOnly)
                     html = ReplaceVideosWithPosters(html);
@@ -455,17 +477,10 @@ namespace PlayGif
 
                 // Apply video scale — per-game override or global default
                 var scale = _cacheService.GetGameVideoScale(game.Id) ?? Settings.VideoScale;
-                if (scale != 100 && _renderer.IsInitialized)
-                {
-                    _ = _renderer.WebViewControl.CoreWebView2.ExecuteScriptAsync(
-                        $"setVideoScale({scale})");
-                }
+                if (scale != 100) _renderer.ExecuteScript($"setVideoScale({scale})");
 
-                if (Settings.MaxVideoHeight > 0 && _renderer.IsInitialized)
-                {
-                    _ = _renderer.WebViewControl.CoreWebView2.ExecuteScriptAsync(
-                        $"setMaxVideoHeight({Settings.MaxVideoHeight})");
-                }
+                if (Settings.MaxVideoHeight > 0)
+                    _renderer.ExecuteScript($"setMaxVideoHeight({Settings.MaxVideoHeight})");
             }
             catch (Exception ex)
             {
@@ -1448,9 +1463,7 @@ namespace PlayGif
                     {
                         foreach (var game in menuArgs.Games)
                             _cacheService?.SetGameVideoScale(game.Id, scale);
-                        if (_renderer?.IsInitialized == true)
-                            _ = _renderer.WebViewControl.CoreWebView2.ExecuteScriptAsync(
-                                $"setVideoScale({scale})");
+                        _renderer?.ExecuteScript($"setVideoScale({scale})");
                     }
                 });
             }
@@ -1463,9 +1476,7 @@ namespace PlayGif
                 {
                     foreach (var game in menuArgs.Games)
                         _cacheService?.SetGameVideoScale(game.Id, null);
-                    if (_renderer?.IsInitialized == true)
-                        _ = _renderer.WebViewControl.CoreWebView2.ExecuteScriptAsync(
-                            $"setVideoScale({Settings.VideoScale})");
+                    _renderer?.ExecuteScript($"setVideoScale({Settings.VideoScale})");
                 }
             });
 

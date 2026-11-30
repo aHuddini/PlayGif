@@ -161,6 +161,7 @@ namespace PlayGif.Services
             core.NewWindowRequested += OnNewWindowRequested;
             core.WebMessageReceived += OnWebMessageReceived;
             core.NavigationCompleted += OnShellNavigationCompleted;
+            core.ProcessFailed += OnProcessFailed;
 
             // Load shell page
             var shellHtml = LoadEmbeddedShellHtml();
@@ -196,6 +197,28 @@ namespace PlayGif.Services
                 Logger.Error($"Shell page navigation failed: {e.WebErrorStatus}");
                 _initTcs?.TrySetResult(false);
             }
+        }
+
+        // Raised when the page is gone for good: the browser process died (crash,
+        // OOM, runtime update, killed) and the control is closed, or the page's
+        // render process died and it shows an error page. Either way the control
+        // has to be recreated (issue #9). GPU, utility and sandbox processes
+        // restart on their own.
+        public event Action RendererLost;
+
+        private void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            var kind = e.ProcessFailedKind;
+            // Raised every few seconds while the page is busy, and recovers by itself
+            if (kind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive) return;
+
+            Logger.Error($"WebView2 {kind} (reason {e.Reason}, exit code {e.ExitCode}).");
+            if (kind != CoreWebView2ProcessFailedKind.BrowserProcessExited &&
+                kind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+
+            _isInitialized = false;
+            _shellReady = false;
+            RendererLost?.Invoke();
         }
 
         private void OnNavigationStarting(object sender, CoreWebView2NavigationStartingEventArgs e)
@@ -273,7 +296,8 @@ namespace PlayGif.Services
             }
 
             var escaped = JsonConvert.SerializeObject(StripScripts(html));
-            await _webView.CoreWebView2.ExecuteScriptAsync($"setContent({escaped})");
+            try { await _webView.CoreWebView2.ExecuteScriptAsync($"setContent({escaped})"); }
+            catch (InvalidOperationException) { return; } // browser process gone, see Run
             _webView.Visibility = Visibility.Visible;
         }
 
@@ -322,12 +346,23 @@ namespace PlayGif.Services
             }
         }
 
-        public void UpdateTheme(Color textColor, Color linkColor, double fontSize, string fontFamily)
+        // Every call into the page goes through here. From the moment the browser
+        // process dies until ProcessFailed reaches us, the control throws on any
+        // CoreWebView2 access, and window focus changes would raise it each time.
+        private void Run(Action<CoreWebView2> action)
         {
             if (!_isInitialized) return;
+            try { action(_webView.CoreWebView2); }
+            catch (InvalidOperationException) { }
+        }
+
+        public void ExecuteScript(string script) => Run(core => _ = core.ExecuteScriptAsync(script));
+
+        public void UpdateTheme(Color textColor, Color linkColor, double fontSize, string fontFamily)
+        {
             var textHex = $"#{textColor.R:X2}{textColor.G:X2}{textColor.B:X2}";
             var linkHex = $"#{linkColor.R:X2}{linkColor.G:X2}{linkColor.B:X2}";
-            _ = _webView.CoreWebView2.ExecuteScriptAsync(
+            ExecuteScript(
                 $"setTheme('{textHex}', '{linkHex}', " +
                 $"'{fontSize.ToString(System.Globalization.CultureInfo.InvariantCulture)}px', " +
                 $"{JsonConvert.SerializeObject(fontFamily)}, 'transparent')");
@@ -337,29 +372,16 @@ namespace PlayGif.Services
         {
             if (!_shellReady) return;
             var inv = System.Globalization.CultureInfo.InvariantCulture;
-            _ = _webView.CoreWebView2.ExecuteScriptAsync(
-                $"setViewport({top.ToString(inv)}, {bottom.ToString(inv)})");
+            ExecuteScript($"setViewport({top.ToString(inv)}, {bottom.ToString(inv)})");
         }
 
-        public void PauseAll()
-        {
-            if (!_isInitialized) return;
-            _ = _webView.CoreWebView2.ExecuteScriptAsync("pauseAll()");
-        }
+        public void PauseAll() => ExecuteScript("pauseAll()");
 
-        public void ResumeAll()
-        {
-            if (!_isInitialized) return;
-            _ = _webView.CoreWebView2.ExecuteScriptAsync("resumeAll()");
-        }
+        public void ResumeAll() => ExecuteScript("resumeAll()");
 
-        public void SetMemoryLevel(bool low)
-        {
-            if (!_isInitialized) return;
-            _webView.CoreWebView2.MemoryUsageTargetLevel = low
-                ? CoreWebView2MemoryUsageTargetLevel.Low
-                : CoreWebView2MemoryUsageTargetLevel.Normal;
-        }
+        public void SetMemoryLevel(bool low) => Run(core => core.MemoryUsageTargetLevel = low
+            ? CoreWebView2MemoryUsageTargetLevel.Low
+            : CoreWebView2MemoryUsageTargetLevel.Normal);
 
         private string LoadEmbeddedShellHtml()
         {
@@ -383,20 +405,29 @@ namespace PlayGif.Services
             return pageHtml.Replace("{{nonce}}", Convert.ToBase64String(bytes));
         }
 
+        // A control whose browser process died can't be brought back. The
+        // environment can: a new control created from it starts a new browser process.
+        public void RecreateControl()
+        {
+            Dispose();
+            CreateWebViewControl();
+        }
+
+        // The core's handlers go with the control. Unsubscribing them first would
+        // read CoreWebView2, which throws once the browser process is gone.
         public void Dispose()
         {
             if (_webView != null)
             {
                 _webView.CoreWebView2InitializationCompleted -= OnCoreWebView2Ready;
-                if (_webView.CoreWebView2 != null)
-                {
-                    _webView.CoreWebView2.NavigationStarting -= OnNavigationStarting;
-                    _webView.CoreWebView2.WebMessageReceived -= OnWebMessageReceived;
-                }
-                _webView.Dispose();
+                try { _webView.Dispose(); }
+                catch (Exception ex) { Logger.Error(ex, "Could not dispose the WebView2 control."); }
                 _webView = null;
             }
             _isInitialized = false;
+            _isInitializing = false;
+            _shellReady = false;
+            _initTcs?.TrySetResult(false);
         }
     }
 }
