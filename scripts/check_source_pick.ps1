@@ -2,7 +2,7 @@
 # Exercises MediaCacheService source selection for Steam's WebM + MP4 pairs (issue #5).
 # MP4 is preferred; an MP4 that turns out to be HEVC loses to the WebM.
 $ErrorActionPreference = 'Stop'
-$bin = 'C:\Projects\PlayGif\src\bin\Release\net4.6.2'
+$bin = Join-Path $PSScriptRoot '..\src\bin\Release\net4.6.2'
 Add-Type -Path "$bin\Playnite.SDK.dll"
 Add-Type -Path "$bin\HtmlAgilityPack.dll"
 Add-Type -Path "$bin\PlayGif.dll"

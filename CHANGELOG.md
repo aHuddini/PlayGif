@@ -2,6 +2,14 @@
 
 All notable changes to PlayGif will be documented in this file.
 
+## [1.1.1] - Unreleased
+
+### Changed
+- **The DLL carries the real version.** `AssemblyInfo.cs` hard-coded `0.1.0` and nothing updated it. The csproj now reads `version.txt` into `<Version>` and the SDK generates the version attributes (without the `+<commit>` suffix).
+- **Check scripts resolve the build output from their own folder** (`$PSScriptRoot`) instead of an absolute path, so they run from any clone and on CI.
+- **Beta workflow** (`.github/workflows/beta.yml`): builds, runs the check scripts and publishes `X.Y.Z-betaN` as a GitHub pre-release from any branch, for reporters to test a fix before it ships. The manifest is never touched, and it refuses a version that is already released.
+- Release notes no longer contain a machine-specific Toolbox path.
+
 ## [1.1.0] - 2026-11-08
 
 ### Fixed

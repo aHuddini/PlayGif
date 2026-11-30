@@ -1,0 +1,122 @@
+name: Beta release
+
+# Builds, checks and packages a beta from the chosen branch and publishes it as a GitHub pre-release
+# (X.Y.Z-betaN, the version from version.txt, N one past the highest existing beta of that version),
+# so a reporter can test a fix before it ships.
+# Run it from the Actions tab ("Run workflow") or: gh workflow run beta.yml --ref dev
+#
+# version.txt must already be the upcoming version: a beta of a version that is already released is refused.
+# The pre-release never touches Manifest/installer.yaml, so a beta does not reach Playnite's add-on browser.
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Release notes (leave empty to list the commits since the last tag)'
+        required: false
+        default: ''
+      publish:
+        description: 'Publish the pre-release (untick for a dry run: the .pext is kept as a workflow artifact)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta-release
+  cancel-in-progress: false
+
+jobs:
+  beta:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Work out the beta version
+        id: ver
+        run: |
+          version="$(tr -d '\r\n ' < version.txt)"
+          if git tag -l "$version" | grep -q .; then
+            echo "::error::$version is already released. Bump version.txt to the upcoming version first."
+            exit 1
+          fi
+          # Highest existing N across releases (drafts included) and tags; a bare "-beta" counts as 1.
+          existing="$( { gh release list --limit 200 --json tagName -q '.[].tagName'; git tag -l; } \
+            | { grep -E "^${version//./\\.}-beta[0-9]*$" || true; } | sed -E "s/^.*-beta//; s/^$/1/" | sort -n | tail -1)"
+          # (grep exits 1 when nothing matches - a version's first beta - and pipefail would fail the step)
+          n=$(( ${existing:-0} + 1 ))
+          if [ "$n" -eq 1 ]; then tag="${version}-beta"; else tag="${version}-beta${n}"; fi
+          asset="PlayGif-${version//./_}-beta$([ "$n" -eq 1 ] || echo "$n").pext"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "asset=$asset" >> "$GITHUB_OUTPUT"
+          echo "Beta: $tag ($asset)"
+
+      - name: Build
+        run: dotnet build -c Release
+
+      # The check scripts are PlayGif's test suite, each in its own Windows PowerShell 5.1 process as /build runs
+      # them: they load the net4.6.2 DLLs with Add-Type. bash -e stops on the first one that exits 1.
+      - name: Check
+        run: |
+          for s in check_description_baseline check_source_pick check_strip_scripts; do
+            powershell -NoProfile -ExecutionPolicy Bypass -File "scripts/$s.ps1"
+          done
+
+      # Windows PowerShell 5.1, as local builds use: pwsh's zip code writes different entries.
+      - name: Package
+        shell: powershell
+        run: ./scripts/package_extension.ps1
+
+      - name: Name the beta package
+        run: |
+          src="$(ls pext/PlayGif.*_$(echo '${{ steps.ver.outputs.version }}' | tr . _).pext 2>/dev/null | head -1)"
+          if [ -z "$src" ]; then echo "::error::Package not found in pext/"; ls pext; exit 1; fi
+          cp "$src" "pext/${{ steps.ver.outputs.asset }}"
+          ls -la pext
+
+      - name: Write release notes
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          {
+            echo "Test build, not a release. Install over your current version and report back on the issue."
+            echo
+            if [ -n "$NOTES" ]; then
+              printf '%s\n' "$NOTES"
+            else
+              prev="$(git describe --tags --abbrev=0 HEAD 2>/dev/null || true)"
+              changes="$(git log --no-merges --format='- %s' ${prev:+$prev..}HEAD)"
+              echo "## Changes since ${prev:-the start}"
+              echo
+              echo "${changes:-- No changes since the last tag.}"
+            fi
+          } > beta_notes.md
+          cat beta_notes.md
+
+      - name: Publish pre-release
+        if: ${{ inputs.publish }}
+        run: |
+          gh release create "${{ steps.ver.outputs.tag }}" "pext/${{ steps.ver.outputs.asset }}" \
+            --target "$GITHUB_SHA" --prerelease \
+            --title "PlayGif v${{ steps.ver.outputs.tag }}" \
+            --notes-file beta_notes.md
+
+      - name: Keep the package (dry run)
+        if: ${{ !inputs.publish }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.ver.outputs.tag }}-dry-run
+          path: |
+            pext/${{ steps.ver.outputs.asset }}
+            beta_notes.md
+          retention-days: 3
