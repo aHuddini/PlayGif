@@ -1,7 +1,7 @@
 # Run after a Release build:  powershell -ExecutionPolicy Bypass -File scripts/check_description_baseline.ps1
 # Exercises the shipped SteamDescriptionService baseline logic (issue #3).
 $ErrorActionPreference = 'Stop'
-$bin = 'C:\Projects\PlayGif\src\bin\Release\net4.6.2'
+$bin = Join-Path $PSScriptRoot '..\src\bin\Release\net4.6.2'
 Add-Type -Path "$bin\Playnite.SDK.dll"
 Add-Type -Path "$bin\Newtonsoft.Json.dll"
 Add-Type -Path "$bin\PlayGif.dll"

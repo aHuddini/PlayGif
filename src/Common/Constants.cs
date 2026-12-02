@@ -16,6 +16,7 @@ namespace PlayGif.Common
         public const string VirtualHostName = "playgif.local";
         public const string ShellPageResource = "PlayGif.Resources.shell.html";
         public const string EditorPageResource = "PlayGif.Resources.editor.html";
+        public const int MaxRendererRebuilds = 3; // per session, after its browser process dies
 
         #endregion
 
