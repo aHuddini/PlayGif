@@ -2,7 +2,7 @@
 
 All notable changes to PlayGif will be documented in this file.
 
-## [1.1.1] - Unreleased
+## [1.1.1] - 2026-12-01
 
 ### Fixed
 - **The renderer never recovered when its WebView2 browser process died, and every window focus change threw afterwards** (issue #9). There was no `CoreWebView2.ProcessFailed` handler, so a dead browser process left the WebView parented in the theme, the theme's `PART_HtmlDescription` collapsed and `IsInjected` true, and the description area showed nothing for the rest of the session. `BrowserProcessExited` and `RenderProcessExited` now raise `RendererLost`, which detaches (restoring the theme's description), disposes the control and injects a new one created from the same environment, which starts a new browser process. Capped at `MaxRendererRebuilds` (3) per session, after which the theme's description stays. Unresponsive, GPU, utility and sandbox failures are left alone, since they recover by themselves. Every page call now goes through `DescriptionRendererService.Run`, which swallows the `InvalidOperationException` the control throws between the crash and `ProcessFailed` arriving, so `OnWindowActivated`/`OnWindowDeactivated`, `TryInjectAndRender` and the game menu no longer reach `CoreWebView2` directly. `Dispose` no longer reads `CoreWebView2` to unsubscribe, which threw on a dead control.

@@ -26,25 +26,14 @@ Built with the help of Claude Code
 
 https://github.com/user-attachments/assets/90acd659-e195-446f-aeab-e5349ae84fd7
 
-## What's New - v1.1.0
-
-Fullscreen mode works properly, and themes can now choose where descriptions go.
-
-### Fullscreen
-- **Descriptions fit their panel at any screen resolution.** Text is sized to match the theme, nothing spills over the surrounding UI, and the whole description scrolls into view.
-- **Descriptions are found in themes that build their pages as they open**, such as Aniki ReMake, with no theme workarounds needed.
-- **Descriptions are ready the first time you open them.** PlayGif prepares the selected game's description in the background, and shows it once the theme's slide-in animation finishes instead of partway through.
-- **Videos resume** when you reopen a game's details.
+## What's New - v1.1.1
 
 ### Fixed
-- **Transparent GIFs no longer get white boxes** when converting cached media to MP4. GIFs with see-through areas, such as the section banners in GOG descriptions, are now kept as they are.
-- **Clips are no longer stretched** past their real size, which made them look blurry in wide description panels.
-
-### For theme authors
-- **Place the description renderer yourself** with `PlayGif_AnimatedDescription`, and style around it. See the [Theme Integration Guide](docs/THEME_INTEGRATION.md).
+- **Descriptions recover from renderer crashes.** If the browser process behind the description crashes or is closed, PlayGif rebuilds it and the description comes back, instead of staying blank until Playnite restarts ([#9](https://github.com/aHuddini/PlayGif/issues/9)).
+- **The extension log shows PlayGif's real version**, which makes bug reports easier to match to a release.
 
 ### Previous Version
-- **v1.0.5**: Playnite stays responsive with PlayGif installed, downloads run in the background, and scrolling over a description feels natural.
+- **v1.1.0**: Fullscreen support: descriptions fit their panel at any resolution, work in themes like Aniki ReMake, and themes can place the renderer themselves.
 
 ---
 

@@ -1,5 +1,12 @@
 AddonId: 'PlayGif.2e196d25-24d1-4db3-b732-9766c994a496'
 Packages:
+  - Version: 1.1.1
+    RequiredApiVersion: 6.16.0
+    ReleaseDate: 2026-12-01
+    PackageUrl: 'https://github.com/aHuddini/PlayGif/releases/download/1.1.1/PlayGif-1_1_1.pext'
+    Changelog:
+      - '[Critical Fix] Descriptions come back by themselves when the renderer''s browser process crashes or is closed, instead of staying blank until Playnite restarts. Switching windows afterwards no longer logs errors (issue #9).'
+      - '[Fixed] The extension log shows PlayGif''s real version instead of 0.1.0.'
   - Version: 1.1.0
     RequiredApiVersion: 6.16.0
     ReleaseDate: 2026-11-08
